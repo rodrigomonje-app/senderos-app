@@ -97,6 +97,78 @@ function lugaresEnRuta(pts, lugares, cerca = 200) {
   return lugares.map(l => ({ ...l, ...ubicarEnRuta(pts, d, [l.lat, l.lon]) }))
     .filter(l => l.fuera <= cerca).sort((a, b) => a.va - b.va);
 }
+// ---------- Cruces de senderos ----------
+const giroEntre = (a, b) => (b - a + 540) % 360 - 180; // de -180 (izquierda) a 180 (derecha)
+function puntoEn(pts, d, x) {
+  if (x <= 0) return pts[0];
+  const i = d.findIndex(v => v >= x);
+  if (i < 1) return pts.at(-1);
+  const f = (x - d[i - 1]) / (d[i] - d[i - 1] || 1);
+  return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f];
+}
+
+// Consulta para Overpass: los caminos que tocan la ruta, con su trazado completo.
+function consultaCruces(rutas) {
+  const cerca = rutas.map(pts => {
+    const paso = Math.ceil(pts.length / 400), linea = pts.filter((_, i) => i % paso === 0 || i === pts.length - 1);
+    return `way["highway"~"^(path|track|footway|steps|bridleway|cycleway|unclassified|residential|tertiary)$"]["footway"!~"sidewalk|crossing"](around:35,${linea.map(p => `${p[0]},${p[1]}`).join()});`;
+  });
+  return `[out:json][timeout:50];(${cerca.join('')});out tags geom;`;
+}
+
+// Puntos donde se juntan tres o más caminos junto a alguna de las rutas: [lat, lon, [[rumbo, nombre], ...]].
+function nodosDeCruce(vias, rutas, cerca = 20) {
+  const nodos = new Map(), clave = p => `${p.lat},${p.lon}`;
+  const salidas = vias.filter(v => v.geometry?.length > 1).flatMap(v => v.geometry.map((p, i) => ({ v, p, i })));
+  for (const { v, p, i } of salidas) {
+    const n = nodos.get(clave(p)) || nodos.set(clave(p), { p, ramas: [] }).get(clave(p));
+    for (const s of [-1, 1]) if (v.geometry[i + s]) n.ramas.push([v, i, s]);
+  }
+  const lineas = rutas.map(pts => ({ pts, d: acumuladas(pts), caja: [0, 1].flatMap(k => [Math.min(...pts.map(p => p[k])) - .001, Math.max(...pts.map(p => p[k])) + .001]) }));
+  // El rumbo de cada rama se mira 20 m más allá, para no fiarse de un quiebre chico junto al cruce.
+  const mirar = ([v, i, s], yo) => {
+    let j = i + s;
+    while (v.geometry[j + s] && metros(yo, [v.geometry[j].lat, v.geometry[j].lon]) < 20) j += s;
+    return [Math.round(rumbo(yo, [v.geometry[j].lat, v.geometry[j].lon])), v.tags?.name || ''];
+  };
+  return [...nodos.values()].filter(n => n.ramas.length > 2).map(n => [[n.p.lat, n.p.lon], n.ramas])
+    .filter(([yo]) => lineas.some(l => yo[0] > l.caja[0] && yo[0] < l.caja[1] && yo[1] > l.caja[2] && yo[1] < l.caja[3] && ubicarEnRuta(l.pts, l.d, yo).fuera <= cerca))
+    .map(([yo, ramas]) => [+yo[0].toFixed(5), +yo[1].toFixed(5), ramas.map(r => mirar(r, yo))]);
+}
+
+// Los cruces de una ruta en orden, con hacia dónde seguir en el sentido en que se camina.
+// shortcut: si la ruta pasa dos veces por el mismo cruce, avisa solo una; guardar cada pasada si hace falta.
+function crucesEnRuta(pts, nodos, cerca = 20) {
+  const d = acumuladas(pts), total = d.at(-1), lats = pts.map(p => p[0]), lons = pts.map(p => p[1]);
+  const caja = [Math.min(...lats) - .001, Math.max(...lats) + .001, Math.min(...lons) - .001, Math.max(...lons) + .001], lista = [];
+  for (const [lat, lon, ramas] of nodos) {
+    if (lat < caja[0] || lat > caja[1] || lon < caja[2] || lon > caja[3]) continue;
+    const { va, fuera } = ubicarEnRuta(pts, d, [lat, lon]);
+    if (fuera > cerca || va < 15 || total - va < 15) continue;
+    const aqui = puntoEn(pts, d, va), entra = rumbo(puntoEn(pts, d, va - 25), aqui), sale = rumbo(aqui, puntoEn(pts, d, va + 25));
+    const otras = ramas.map(([r, nombre]) => ({ r, nombre }));
+    const sacar = hacia => {
+      const m = otras.reduce((a, b) => !a || Math.abs(giroEntre(hacia, b.r)) < Math.abs(giroEntre(hacia, a.r)) ? b : a, null);
+      return m && Math.abs(giroEntre(hacia, m.r)) < 60 ? otras.splice(otras.indexOf(m), 1)[0] : null;
+    };
+    const mia = sacar(sale);
+    sacar((entra + 180) % 360);
+    if (!mia || !otras.length) continue;
+    const giro = giroEntre(entra, sale);
+    // Si otra rama sale casi en la misma dirección, «derecho» no aclara nada: se dice de qué lado queda la tuya.
+    const gemela = otras.map(o => giroEntre(o.r, sale)).filter(g => Math.abs(g) < 60).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    const lado = Math.abs(giro) >= 35 ? giro : gemela ?? 0;
+    lista.push({ va, lat, lon, giro, lado: Math.abs(lado) < 1 ? '' : lado > 0 ? 'derecha' : 'izquierda', suave: Math.abs(giro) < 35, nombre: mia.nombre });
+  }
+  // Varios cruces casi juntos son uno solo para quien camina: manda el de giro más marcado.
+  return lista.sort((a, b) => a.va - b.va).reduce((r, c) => {
+    const previo = r.at(-1);
+    if (!previo || c.va - previo.va > 25) r.push(c); else if (Math.abs(c.giro) > Math.abs(previo.giro) || (c.lado && !previo.lado)) r[r.length - 1] = c;
+    return r;
+  }, []);
+}
+const ordenCruce = c => (!c.lado ? 'Sigue derecho' : c.suave ? `Mantente a la ${c.lado}` : `Toma a la ${c.lado}`) + (c.nombre ? ` por ${c.nombre}` : '');
+
 function leerGpx(texto) {
   const xml = new DOMParser().parseFromString(texto, 'application/xml');
   if (xml.getElementsByTagName('parsererror').length) throw new Error('El archivo no es un GPX válido.');

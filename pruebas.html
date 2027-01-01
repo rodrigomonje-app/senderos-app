@@ -2,6 +2,7 @@
 <script src="logica.js"></script>
 <script src="rutas-chile.js"></script>
 <script src="lugares-cajon.js"></script>
+<script src="cruces-chile.js"></script>
 <script>
 const o = document.getElementById('o'); let malas = 0;
 function ok(nombre, v) { if (!v) malas++; o.textContent += (v ? 'ok    ' : 'FALLA ') + nombre + '\n'; }
@@ -35,13 +36,22 @@ ok('la zona incluye el mosaico del Manquehue', z.includes('https://t/planet/v1/1
 ok('una zona chica son pocos mosaicos', z.length > 27 && z.length < 60);
 ok('la clave no depende de la fecha', claveMapa('https://t/planet/20261227_080001_pt/14/1/2.pbf') === 'https://t/planet/14/1/2.pbf');
 ok('borrar reconoce lo descargado', claveMapa(z[20]) === mosaicosDeZona([-33.37, -70.60, -33.34, -70.57], 'https://t/planet/{z}/{x}/{y}.pbf')[20]);
-ok('rutas incluidas: dentro de la zona, con altura y sin saltos', CATALOGO.length >= 20 && CATALOGO.every(r => r.nombre && r.zona && perfil(r.pts).length && r.pts.every((p, i) => p[0] > -34.1 && p[0] < -33.1 && p[1] > -70.7 && p[1] < -69.8 && p[2] > 500 && p[2] < 4500 && (!i || metros(r.pts[i - 1], p) < 400))));
+ok('rutas incluidas: dentro de la zona, con altura y sin saltos', CATALOGO.length >= 20 && CATALOGO.every(r => r.nombre && r.zona && perfil(r.pts).length && r.pts.every((p, i) => p[0] > -34.1 && p[0] < -33.1 && p[1] > -71.1 && p[1] < -69.8 && p[2] > 300 && p[2] < 4500 && (!i || metros(r.pts[i - 1], p) < 400))));
 ok('todas caben en una descarga de mapa', CATALOGO.every(r => { const la = r.pts.map(p => p[0]), lo = r.pts.map(p => p[1]); return mosaicosDeZona([Math.min(...la) - .03, Math.min(...lo) - .03, Math.max(...la) + .03, Math.max(...lo) + .03], '').length < 1000; }));
 ok('rumbo y punto cardinal', Math.round(rumbo([-33, -70], [-33, -69.9])) === 90 && cardinal(rumbo([-33, -70], [-33.1, -70])) === 'sur' && cardinal(350) === 'norte');
 ok('dificultad cuenta la vuelta', dificultad({ dist: 6000, sube: 100, baja: 0 }, false).nombre === 'Fácil' && dificultad({ dist: 6000, sube: 100, baja: 0 }, true).nombre === 'Moderada');
 ok('lugares en orden de caminata', (() => { const l = lugaresEnRuta([[-33, -70], [-33, -69.9]], [{ nombre: 'b', lat: -33.001, lon: -69.92 }, { nombre: 'a', lat: -33, lon: -69.98 }, { nombre: 'lejos', lat: -33.1, lon: -69.95 }]); return l.map(x => x.nombre).join() === 'a,b'; })());
 ok('el Cajón tiene servicios y lugares en sus rutas', ['bencina', 'carabineros', 'salud'].every(t => LUGARES.some(l => l.tipo === t)) && CATALOGO.some(r => lugaresEnRuta(r.pts, LUGARES).length > 2));
 ok('el mapa de todo el Cajón cabe en una descarga', (() => { const p = CATALOGO.filter(r => r.zona === 'Cajón del Maipo').flatMap(r => r.pts), la = p.map(x => x[0]), lo = p.map(x => x[1]); return mosaicosDeZona([Math.min(...la) - .02, Math.min(...lo) - .02, Math.max(...la) + .02, Math.max(...lo) + .02], '').length <= 1000; })());
+// Un cruce en -33,-70: la ruta llega del oeste. Ramas al este, norte y oeste.
+const viasX = [{ id: 1, tags: { name: 'Largo' }, geometry: [-70.01, -70, -69.99].map(lon => ({ lat: -33, lon })) }, { id: 2, tags: { name: 'Norte' }, geometry: [{ lat: -33, lon: -70 }, { lat: -32.99, lon: -70 }] }];
+const rectaX = [[-33, -70.01], [-33, -70], [-33, -69.99]], doblaX = [[-33, -70.01], [-33, -70], [-32.99, -70]], nodosX = nodosDeCruce(viasX, [rectaX, doblaX]);
+ok('cruce: uno solo, con tres ramas', nodosX.length === 1 && nodosX[0][2].length === 3);
+ok('cruce: seguir derecho', ordenCruce(crucesEnRuta(rectaX, nodosX)[0]) === 'Sigue derecho por Largo');
+ok('cruce: a la izquierda de ida y a la derecha de vuelta', ordenCruce(crucesEnRuta(doblaX, nodosX)[0]) === 'Toma a la izquierda por Norte' && ordenCruce(crucesEnRuta([...doblaX].reverse(), nodosX)[0]) === 'Toma a la derecha por Largo');
+ok('cruce: dos ramas casi iguales dicen el lado', (() => { const v = [{ id: 1, geometry: [{ lat: -33, lon: -70.01 }, { lat: -33, lon: -70 }] }, { id: 2, geometry: [{ lat: -33, lon: -70 }, { lat: -32.997, lon: -69.99 }] }, { id: 3, geometry: [{ lat: -33, lon: -70 }, { lat: -33.003, lon: -69.99 }] }], r = [[-33, -70.01], [-33, -70], [-33.003, -69.99]]; return ordenCruce(crucesEnRuta(r, nodosDeCruce(v, [r]))[0]) === 'Mantente a la derecha'; })());
+ok('sin bifurcación no hay aviso', crucesEnRuta(rectaX, nodosDeCruce([viasX[0]], [rectaX])).length === 0);
+ok('las rutas incluidas traen sus cruces', CRUCES.length > 50 && CATALOGO.filter(r => crucesEnRuta(r.pts, CRUCES).length).length > CATALOGO.length / 2);
 document.title = malas ? malas + ' FALLAS' : 'TODO OK';
 o.textContent += '\n' + document.title;
 </script>

@@ -12,6 +12,7 @@ const TRAZOS = {
   reloj: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2', sol: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6L19 19M19 5l-1.4 1.4M6.4 17.6L5 19', info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v5M12 8h.01',
   cumbre: 'M3 19L10 6l4 7 2-3 5 9z', agua: 'M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11', casa: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6', mirador: 'M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5',
   bencina: 'M5 20V5h8v15M4 20h10M5 10h8M13 12h2a2 2 0 0 1 2 2v2a1.5 1.5 0 0 0 3 0V9l-3-3', carabineros: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', salud: 'M12 6v12M6 12h12M4 4h16v16H4z', compras: 'M4 5h2l2 10h9l2-7H7M9 19h.01M16 19h.01',
+  derecho: 'M12 20V4M6 10l6-6 6 6', derecha: 'M6 20v-7a4 4 0 0 1 4-4h9M14 4l5 5-5 5', izquierda: 'M18 20v-7a4 4 0 0 0-4-4H5M10 4L5 9l5 5', voz: 'M4 10v4h4l5 4V6L8 10zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11', mudo: 'M4 10v4h4l5 4V6L8 10zM16 10l5 5M21 10l-5 5',
   alreves: 'M4 9h13l-4-4M20 15H7l4 4', borrar: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', telefono: 'M6 3h4l2 5-3 2a12 12 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 4 5a2 2 0 0 1 2-2', copiar: 'M9 9h11v11H9zM5 15H4V4h11v1', deshacer: 'M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3',
 };
 const svgIcono = (n, clase = '') => `<svg class="icono ${clase}" viewBox="0 0 24 24" aria-hidden="true"><path d="${TRAZOS[n]}"/></svg>`;
@@ -182,7 +183,9 @@ function pintarMapa(acercar) {
       L.marker([l.lat, l.lon], { title: l.nombre, icon: L.divIcon({ className: 'lugar', iconSize: [24, 24], html: svgIcono(TIPOS[l.tipo][1]) }) })
         .bindTooltip(el('span', { textContent: l.nombre })).addTo(capaLugares);
     }
-    return dibujarRuta(pts, acercar);
+    dibujarRuta(pts, acercar);
+    for (const x of cruces(pts)) L.circleMarker([x.lat, x.lon], { radius: 5, color: '#174f86', weight: 3, fillColor: '#fff', fillOpacity: 1 }).bindTooltip(el('span', { textContent: 'Cruce' })).addTo(dibujo);
+    return;
   }
   dibujarRuta([]);
   const todas = L.latLngBounds([]);
@@ -326,11 +329,34 @@ function vistaGrabar() {
 }
 
 // ---------- Guía: seguir una ruta ----------
-let sigo = null;
+let sigo = null, voz = cargar('senderos.voz', true);
+function decir(texto) {
+  if (!voz || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(texto), { lang: 'es-CL' }));
+}
+const AVISO_CRUCE = 60; // metros antes del cruce: unos 50 segundos caminando
+const cruces = pts => crucesEnRuta(pts, [...CRUCES, ...rutas.flatMap(r => r.cruces || [])]);
+// Las rutas incluidas traen sus cruces; las tuyas se consultan una vez, con conexión, y quedan guardadas.
+const buscando = new Set();
+async function prepararCruces(r) {
+  if (r.zona || r.cruces || buscando.has(r)) return;
+  buscando.add(r);
+  try {
+    const q = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: consultaCruces([r.pts]) }), signal: AbortSignal.timeout(60000) });
+    if (!q.ok) throw new Error(q.status);
+    const nodos = nodosDeCruce((await q.json()).elements, [r.pts]);
+    r.cruces = nodos;
+    guardar('senderos.rutas', rutas);
+    if (sigo) sigo.cruces = cruces(sigo.pts);
+  } catch { /* sin conexión: se intenta de nuevo al abrir la ruta */ }
+  buscando.delete(r);
+  if (abierta === r && vista === 'rutas') pintar();
+}
 // `vuelta`: hay que regresar por el mismo sendero, y ese tiempo cuenta para no quedar de noche.
 function seguir(nombre, pts, vuelta = false) {
-  sigo = nombre == null ? null : { nombre, pts, vuelta, d: acumuladas(pts), lugares: lugaresEnRuta(pts, PASOS), va: 0, fuera: false, entro: false };
-  if (sigo) { guardar('senderos.sigo', { nombre, pts, vuelta }); encenderGps(); ponerAlto('chico'); } else localStorage.removeItem('senderos.sigo');
+  sigo = nombre == null ? null : { nombre, pts, vuelta, d: acumuladas(pts), lugares: lugaresEnRuta(pts, PASOS), cruces: cruces(pts), va: 0, fuera: false, entro: false };
+  if (sigo) { guardar('senderos.sigo', { nombre, pts, vuelta }); encenderGps(); ponerAlto('chico'); decir('Guía activada'); } else localStorage.removeItem('senderos.sigo');
   pantallaEncendida();
   pintar();
   pintarMapa(!!sigo);
@@ -343,7 +369,8 @@ function actualizarSeguir() {
   $('clima').hidden = !!sigo || !$('clima').textContent;
   if (!sigo) return;
   const mostrar = (texto, lineas = [], extra = []) => caja.replaceChildren(
-    el('div', { className: 'alto' }, el('div', {}, el('b', { textContent: texto }), ...lineas.filter(Boolean).map(l => typeof l === 'string' ? el('p', { textContent: l }) : l)), redondo('cerrar', 'Dejar de seguir', () => seguir(null))), ...extra);
+    el('div', { className: 'alto' }, el('div', {}, el('b', { textContent: texto }), ...lineas.filter(Boolean).map(l => typeof l === 'string' ? el('p', { textContent: l }) : l)),
+      redondo(voz ? 'voz' : 'mudo', voz ? 'Silenciar la voz' : 'Activar la voz', () => { voz = !voz; guardar('senderos.voz', voz); voz ? decir('Voz activada') : speechSynthesis?.cancel(); actualizarSeguir(); }), redondo('cerrar', 'Dejar de seguir', () => seguir(null))), ...extra);
   caja.className = '';
   if (!pos) return mostrar('Buscando tu ubicación…', [sigo.nombre]);
   const u = ubicarEnRuta(sigo.pts, sigo.d, pos, sigo.va), total = sigo.d.at(-1), cerca = u.fuera <= 50;
@@ -353,7 +380,7 @@ function actualizarSeguir() {
     return mostrar(`El inicio está a ${km(a)}`, [`Hacia el ${cardinal(rumbo(pos, sigo.pts[0]))} · ${sigo.nombre}`],
       a > 1000 ? [fila(el('a', { className: 'boton', href: comoLlegar(sigo.pts[0]), target: '_blank', rel: 'noopener', textContent: 'Cómo llegar en auto' }))] : []);
   }
-  if (!cerca && !sigo.fuera) navigator.vibrate?.([300, 150, 300]);
+  if (!cerca && !sigo.fuera) { navigator.vibrate?.([300, 150, 300]); decir('Te saliste de la ruta'); }
   sigo.fuera = !cerca;
   if (!cerca) {
     caja.className = 'fuera';
@@ -362,16 +389,26 @@ function actualizarSeguir() {
   }
   sigo.va = u.va;
   const falta = total - sigo.va, avance = el('progress', { max: total, value: sigo.va, ariaLabel: 'Avance en la ruta' });
+  if (falta < 30 && !sigo.llego) { sigo.llego = true; decir('Llegaste'); }
   if (falta < 30) return mostrar('Llegaste', [sigo.nombre], [avance, sigo.vuelta ? fila(boton('Empezar la vuelta', () => seguir(`Vuelta de ${sigo.nombre}`, [...sigo.pts].reverse()))) : null].filter(Boolean));
   const resto = resumen([pos, ...sigo.pts.filter((_, i) => sigo.d[i] > sigo.va)].map((p, i) => i ? p : [p[0], p[1], null, null]));
   const proximo = sigo.lugares.find(l => l.va > sigo.va + 20);
+  const cruce = sigo.cruces.find(x => x.va > sigo.va - 5), aCruce = cruce && Math.max(0, cruce.va - sigo.va);
+  if (cruce && aCruce <= AVISO_CRUCE && !cruce.avisado) {
+    cruce.avisado = true;
+    navigator.vibrate?.([200, 100, 200]);
+    decir(`${aCruce < 15 ? 'Ahora' : `En ${Math.round(aCruce / 10) * 10} metros`}, ${ordenCruce(cruce)}`);
+  }
   const ocaso = SunCalc.getTimes(new Date(), pos[0], pos[1]).sunset, luz = (ocaso - Date.now()) / 1000;
   const necesita = resto.estimado + (sigo.vuelta ? regreso(resumen(sigo.pts)) : 0);
-  mostrar(`Faltan ${km(falta)}`, [
-    `${dura(resto.estimado)}${resto.sube > 10 ? ` · sube ${num(resto.sube)} m` : ''}`,
+  const cerquita = cruce && aCruce <= AVISO_CRUCE;
+  mostrar(cerquita ? ordenCruce(cruce) : `Faltan ${km(falta)}`, [
+    cerquita ? `${aCruce < 15 ? 'Aquí' : `En ${num(aCruce)} m`} · faltan ${km(falta)}` : cruce && `Cruce en ${km(aCruce)}: ${ordenCruce(cruce).toLowerCase().split(' por ')[0]}`,
+    cerquita ? null : `${dura(resto.estimado)}${resto.sube > 10 ? ` · sube ${num(resto.sube)} m` : ''}`,
     proximo && `Próximo: ${proximo.nombre}, a ${km(proximo.va - sigo.va)}`,
     luz > 0 && necesita > luz && el('p', { className: 'luz', textContent: `Oscurece a las ${hora(ocaso)}: ${sigo.vuelta ? 'no alcanzas a ir y volver con luz.' : 'no alcanzas a llegar con luz.'}` }),
   ], [avance]);
+  if (cerquita) { caja.className = 'cruce'; caja.firstChild.prepend(icono(cruce.lado || 'derecho', 'giro')); }
 }
 
 // ---------- Rutas ----------
@@ -388,6 +425,7 @@ const catalogo = [...CATALOGO].sort((a, b) => esfuerzo(a) - esfuerzo(b));
 const rutasDe = p => p === 'Mis rutas' ? rutas : catalogo.filter(r => (r.zona === CAJON) === (p === CAJON));
 function abrir(r) {
   abierta = r;
+  if (r) prepararCruces(r);
   vista = 'rutas';
   ponerAlto('medio');
   pintar();
@@ -492,6 +530,7 @@ function vistaRuta(r) {
     titulo('Más'), grupo(
       s.conAltura ? item({ nombre: 'Altura máxima', valor: `${num(s.max)} m` }) : null,
       r.zona ? item({ nombre: 'Tiempo solo de ida', valor: dura(s.estimado) }) : null,
+      item({ nombre: 'Cruces con aviso', valor: buscando.has(r) ? 'Buscando…' : r.zona || r.cruces ? num(cruces(r.pts).length) : 'Sin preparar', sub: r.zona || r.cruces || buscando.has(r) ? '' : 'Abre la ruta con conexión para prepararlos.' }),
       item({ dibujo: 'alreves', nombre: 'Seguir al revés', accion: true, hacer: () => seguir(r.nombre, [...r.pts].reverse()) }),
       r.zona ? null : item({ dibujo: 'borrar', nombre: 'Borrar ruta', accion: true, hacer: () => {
         if (!confirm(`¿Borrar «${r.nombre}»? No se puede deshacer.`)) return;
@@ -499,6 +538,7 @@ function vistaRuta(r) {
         if (guardar('senderos.rutas', quedan)) { rutas = quedan; abrir(null); }
       } })),
     r.zona ? el('p', { className: 'nota', textContent: 'Tiempos sin descansos. La dificultad se calcula con la distancia y el desnivel; no mide exposición ni estado del sendero.' }) : null,
+    el('p', { className: 'nota', textContent: 'Los avisos cubren los cruces que están en OpenStreetMap. En el cerro puede haber otros.' }),
   ];
 }
 // ---------- Zonas sin señal ----------
