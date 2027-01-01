@@ -6,6 +6,7 @@ const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'logica.js', 'app.js', 'leaf
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
+let sinRed = 0; // hasta cuándo no vale la pena esperar a internet
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   // 'no-store' es la descarga de una zona: la app la guarda por su cuenta.
@@ -17,7 +18,12 @@ self.addEventListener('fetch', e => {
       return r;
     });
     const copia = await caches.match(e.request, { ignoreSearch: true });
-    return copia ? Promise.race([red.catch(() => copia), new Promise(r => setTimeout(r, 4000, copia))]) : red;
+    if (!copia) return red;
+    const guardada = () => { sinRed = Date.now() + 30000; return copia; };
+    let llego = false;
+    const nueva = red.then(r => { llego = true; return r; }, guardada);
+    if (!navigator.onLine || Date.now() < sinRed) return copia;
+    return Promise.race([nueva, new Promise(r => setTimeout(r, 3000)).then(() => llego ? copia : guardada())]);
   })());
   // El mapa: lo ya visto queda guardado y sirve sin señal.
   if (/tile\.openstreetmap|opentopomap|waymarkedtrails/.test(u.hostname) || /\.pbf$|^\/elevation-tiles-prod/.test(u.pathname)) e.respondWith(
