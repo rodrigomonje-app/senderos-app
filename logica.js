@@ -103,3 +103,26 @@ function escribirGpx(ruta) {
 ${ruta.pts.map(p => `<trkpt lat="${p[0]}" lon="${p[1]}">${p[2] != null ? `<ele>${p[2]}</ele>` : ''}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>`).join('\n')}
 </trkseg></trk></gpx>`;
 }
+
+// ---------- Mosaicos de las zonas descargadas ----------
+const RELIEVE = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// OpenFreeMap cambia la fecha de la dirección cada semana: la copia se guarda sin ella.
+const claveMapa = url => url.replace(/\/planet\/[^/]+\/(?=\d+\/)/, '/planet/').replace(/\/\/[abc]\.tile/, '//a.tile');
+
+// caja = [sur, oeste, norte, este]
+function mosaicosDeZona(caja, plantilla) {
+  const x = (lon, n) => Math.floor((lon + 180) / 360 * n);
+  const y = (lat, n) => Math.floor((1 - Math.asinh(Math.tan(lat * RAD)) / Math.PI) / 2 * n);
+  const lista = [];
+  const juntar = (molde, hasta) => {
+    for (let z = 0; z <= hasta; z++) {
+      const n = 2 ** z;
+      for (let i = x(caja[1], n); i <= x(caja[3], n); i++) {
+        for (let j = y(caja[2], n); j <= y(caja[0], n); j++) lista.push(molde.replace('{z}', z).replace('{x}', i).replace('{y}', j));
+      }
+    }
+  };
+  juntar(plantilla, 14);
+  juntar(RELIEVE, 12);
+  return lista;
+}

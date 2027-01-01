@@ -51,11 +51,31 @@ const bases = [
   ['Calles', L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, crossOrigin: true, attribution: osm })],
 ];
 const capaSenderos = L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 18, crossOrigin: true, attribution: '<a href="https://hiking.waymarkedtrails.org">Waymarked Trails</a>' }).addTo(mapa);
+// Mapa de las zonas descargadas. Su biblioteca pesa 1,4 MB, así que se carga solo al usarla.
+async function plantillaZona() {
+  try { const t = (await pedir('https://tiles.openfreemap.org/planet', 4000)).tiles[0]; guardar('senderos.plantilla', t); return t; }
+  catch { return cargar('senderos.plantilla', null); }
+}
+let listoGl = null;
+const capaZona = L.layerGroup();
+function cargarGl() {
+  const script = src => new Promise((si, no) => document.head.append(el('script', { src, onload: si, onerror: no })));
+  return listoGl ??= (async () => {
+    await script('maplibre.js');
+    maplibregl.setWorkerUrl('maplibre-worker.js');
+    await script('maplibre-leaflet.js');
+    const plantilla = await plantillaZona();
+    if (!plantilla) throw new Error();
+    L.maplibreGL({ style: estiloZona(plantilla) }).addTo(capaZona);
+  })().catch(() => { listoGl = null; avisar('No se pudo abrir este mapa. Conéctate una vez para prepararlo.'); });
+}
+bases.push(['Sin señal', capaZona]);
 let base = 0;
 function ponerBase(i) {
   bases[base][1].remove();
   base = i;
-  bases[i][1].addTo(mapa).bringToBack();
+  bases[i][1].addTo(mapa);
+  if (bases[i][1] === capaZona) cargarGl();
   $('capa').textContent = bases[i][0];
   $('capa').setAttribute('aria-label', `Mapa: ${bases[i][0]}. Cambiar`);
 }
@@ -279,8 +299,96 @@ function vistaRutas() {
     }),
     rutas.length ? null : el('p', { textContent: 'Aún no tienes rutas. Planifica una sobre el mapa, graba una caminata o importa un archivo GPX.' }),
     fila(boton('Importar GPX', () => $('archivo').click()), rutas.length ? null : boton('Planificar una ruta', () => ir('planificar'), 'principal')),
+    ...seccionZonas(),
   ];
 }
+// ---------- Zonas sin señal ----------
+// Condiciones de OpenFreeMap: 3.000 mosaicos y 50 MB por descarga, 4 a la vez, y solo cuando el usuario la pide.
+const MAX_MOSAICOS = 1000, MAX_BYTES = 50e6;
+let zonas = cargar('senderos.zonas', []), bajando = null;
+async function limpiarZonas(quedan) {
+  const sirven = new Set(quedan.flatMap(z => mosaicosDeZona(z.caja, 'https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf')));
+  const c = await caches.open('senderos-zonas');
+  await Promise.all((await c.keys()).filter(k => !sirven.has(k.url)).map(k => c.delete(k)));
+}
+async function bajarZona() {
+  if (bajando) return;
+  const b = mapa.getBounds(), caja = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
+  if (mosaicosDeZona(caja, '{z}{x}{y}').length > MAX_MOSAICOS) return avisar('La zona es muy grande. Acerca el mapa al lugar donde vas a caminar.');
+  const nombre = prompt('Nombre de la zona', 'Mi zona');
+  if (nombre == null) return;
+  const estado = bajando = { hechos: 0, total: 1, bytes: 0, corte: new AbortController() };
+  pintar();
+  try {
+    navigator.storage?.persist?.(); // pide al navegador no borrar las zonas si falta espacio
+    const plantilla = await plantillaZona();
+    if (!plantilla) throw new Error('No hay conexión.');
+    const cola = mosaicosDeZona(caja, plantilla), c = await caches.open('senderos-zonas');
+    estado.total = cola.length;
+    const bajar = async url => {
+      const clave = claveMapa(url), ya = await c.match(clave);
+      if (ya) return (await ya.blob()).size;
+      const r = await fetch(url, { cache: 'no-store', signal: AbortSignal.any([estado.corte.signal, AbortSignal.timeout(20000)]) });
+      if (r.status === 404) return 0; // mar abierto: no hay mosaico
+      if (!r.ok) throw new Error(`El servidor respondió ${r.status}.`);
+      const datos = await r.blob();
+      await c.put(clave, new Response(datos, { headers: { 'Content-Type': datos.type } }));
+      return datos.size;
+    };
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let url; (url = cola.shift()) && !estado.corte.signal.aborted;) {
+        estado.bytes += await bajar(url).catch(e => { if (estado.corte.signal.aborted) throw e; return bajar(url); });
+        estado.hechos++;
+        if (estado.bytes > MAX_BYTES) throw new Error('La zona pesa más de 50 MB. Acerca el mapa.');
+        const barra = $('avance');
+        if (barra) { barra.max = estado.total; barra.value = estado.hechos; }
+      }
+    }));
+    estado.corte.signal.throwIfAborted();
+    await cargarGl(); // deja lista también la biblioteca del mapa
+    const nuevas = [{ id: Date.now(), nombre: nombre.trim() || 'Mi zona', caja, mb: estado.bytes / 1e6 }, ...zonas];
+    if (!guardar('senderos.zonas', nuevas)) throw new Error('No queda espacio.');
+    zonas = nuevas;
+    ponerBase(bases.length - 1);
+    avisar('Zona guardada. Este es el mapa que verás sin señal.');
+  } catch (e) {
+    const cancelada = estado.corte.signal.aborted;
+    estado.corte.abort();
+    await limpiarZonas(zonas);
+    avisar(cancelada ? 'Descarga cancelada.' : `No se guardó la zona. ${e.name === 'QuotaExceededError' ? 'No queda espacio en el equipo.' : e.name === 'Error' ? e.message : 'Revisa tu conexión.'}`);
+  }
+  bajando = null;
+  pintar();
+}
+function seccionZonas() {
+  return [
+    el('h2', { textContent: 'Zonas sin señal', style: 'margin-top:20px' }),
+    ...zonas.map(z => {
+      const ver = boton(z.nombre, () => { ponerBase(bases.length - 1); mapa.fitBounds([[z.caja[0], z.caja[1]], [z.caja[2], z.caja[3]]]); }, 'ruta');
+      ver.append(el('span', { className: 'suave', textContent: `${num(z.mb, 1)} MB` }));
+      const borrar = boton('Borrar', async () => {
+        if (!confirm(`¿Borrar la zona «${z.nombre}»?`)) return;
+        const quedan = zonas.filter(x => x !== z);
+        if (!guardar('senderos.zonas', quedan)) return;
+        zonas = quedan;
+        pintar();
+        await limpiarZonas(zonas);
+      }, 'peligro');
+      borrar.disabled = !!bajando;
+      return el('div', { className: 'zona' }, ver, borrar);
+    }),
+    ...(bajando ? [
+      el('p', { textContent: 'Descargando la zona…' }),
+      el('progress', { id: 'avance', max: bajando.total, value: bajando.hechos, ariaLabel: 'Avance de la descarga' }),
+      fila(boton('Cancelar', () => bajando.corte.abort())),
+    ] : [
+      el('p', { className: 'suave', textContent: 'Mueve el mapa al lugar de tu caminata y descárgalo antes de salir.' }),
+      fila(boton('Descargar lo que veo', bajarZona)),
+    ]),
+  ];
+}
+addEventListener('offline', () => { if (zonas.length) ponerBase(bases.length - 1); });
+
 function buscador() {
   const campo = el('input', { type: 'search', placeholder: 'Buscar cerro, parque o ciudad', ariaLabel: 'Buscar un lugar en Chile', required: true });
   return el('form', { onsubmit: async e => {
@@ -296,8 +404,8 @@ function buscador() {
     } catch { avisar('No se pudo buscar. Revisa tu conexión.'); }
   } }, campo, el('button', { textContent: 'Buscar' }));
 }
-async function pedir(url) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+async function pedir(url, ms = 15000) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
@@ -430,5 +538,6 @@ function ir(v) {
 document.querySelectorAll('nav button').forEach(b => { b.onclick = () => { if (b.dataset.vista === 'rutas') abierta = null; ir(b.dataset.vista); }; });
 $('asa').onclick = () => achicar(!document.body.classList.contains('chico'));
 
+if (!navigator.onLine && zonas.length) ponerBase(bases.length - 1);
 if (grab) { vista = 'grabar'; grabar({ ...grab, pausa: true }); avisar('Recuperé tu caminata. Toca Continuar para seguir grabando.'); } else pintar();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

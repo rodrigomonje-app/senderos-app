@@ -1,23 +1,29 @@
-const APP = 'senderos-app', MAPA = 'senderos-mapa', TOPE = 3000;
-const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'logica.js', 'app.js', 'leaflet.js', 'leaflet.css', 'suncalc.js', 'icono.svg', 'manifest.webmanifest'];
+importScripts('logica.js');
+const APP = 'senderos-app', MAPA = 'senderos-mapa', ZONAS = 'senderos-zonas', TOPE = 3000;
+const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'logica.js', 'app.js', 'leaflet.js', 'leaflet.css', 'suncalc.js', 'mapa-zona.js',
+  'maplibre.js', 'maplibre-worker.js', 'maplibre-leaflet.js', 'letras-0-255.pbf', 'letras-256-511.pbf', 'letras-8192-8447.pbf', 'letras-9472-9727.pbf', 'icono.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  // La app: primero internet, para recibir las mejoras; sin señal, la copia.
-  if (u.origin === location.origin) return e.respondWith(
-    fetch(e.request).then(async r => {
-      if (r.ok) await (await caches.open(APP)).put(e.request, r.clone());
+  // 'no-store' es la descarga de una zona: la app la guarda por su cuenta.
+  if (e.request.method !== 'GET' || e.request.cache === 'no-store') return;
+  // La app: primero internet, para recibir las mejoras; sin señal o con señal muy débil, la copia.
+  if (u.origin === location.origin) return e.respondWith((async () => {
+    const red = fetch(e.request).then(r => {
+      if (r.ok) { const copia = r.clone(); e.waitUntil(caches.open(APP).then(c => c.put(u.origin + u.pathname, copia))); }
       return r;
-    }).catch(async () => await caches.match(e.request, { ignoreSearch: true }) || Response.error()));
+    });
+    const copia = await caches.match(e.request, { ignoreSearch: true });
+    return copia ? Promise.race([red.catch(() => copia), new Promise(r => setTimeout(r, 4000, copia))]) : red;
+  })());
   // El mapa: lo ya visto queda guardado y sirve sin señal.
-  if (/tile\.openstreetmap|opentopomap|waymarkedtrails/.test(u.hostname)) e.respondWith(
+  if (/tile\.openstreetmap|opentopomap|waymarkedtrails/.test(u.hostname) || /\.pbf$|^\/elevation-tiles-prod/.test(u.pathname)) e.respondWith(
     caches.open(MAPA).then(async c => {
-      const clave = e.request.url.replace(/\/\/[abc]\.tile/, '//a.tile');
-      const vieja = await c.match(clave);
+      const clave = claveMapa(e.request.url);
+      const vieja = await (await caches.open(ZONAS)).match(clave) || await c.match(clave);
       if (vieja) return vieja;
       const r = await fetch(e.request);
       if (r.ok) e.waitUntil(c.put(clave, r.clone()).then(() => Math.random() < .02 && recortar(c)));

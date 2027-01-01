@@ -28,6 +28,11 @@ const g = leerGpx(escribirGpx({ nombre: 'A & <b>', pts: recta }))[0];
 ok('GPX de ida y vuelta', g.nombre === 'A & <b>' && JSON.stringify(g.pts) === JSON.stringify(recta));
 const falla = t => { try { leerGpx(t); return false; } catch { return true; } };
 ok('GPX roto o vacío avisa', falla('hola') && falla('<gpx></gpx>'));
+const z = mosaicosDeZona([-33.37, -70.60, -33.34, -70.57], 'https://t/planet/v1/{z}/{x}/{y}.pbf');
+ok('la zona incluye el mosaico del Manquehue', z.includes('https://t/planet/v1/14/4979/9804.pbf') && z.includes('https://t/planet/v1/0/0/0.pbf'));
+ok('una zona chica son pocos mosaicos', z.length > 27 && z.length < 60);
+ok('la clave no depende de la fecha', claveMapa('https://t/planet/20261227_080001_pt/14/1/2.pbf') === 'https://t/planet/14/1/2.pbf');
+ok('borrar reconoce lo descargado', claveMapa(z[20]) === mosaicosDeZona([-33.37, -70.60, -33.34, -70.57], 'https://t/planet/{z}/{x}/{y}.pbf')[20]);
 document.title = malas ? malas + ' FALLAS' : 'TODO OK';
 o.textContent += '\n' + document.title;
 </script>
