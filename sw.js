@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
       if (r.ok) { const copia = r.clone(); e.waitUntil(caches.open(APP).then(c => c.put(u.origin + u.pathname, copia))); }
       return r;
     });
-    const copia = await caches.match(e.request, { ignoreSearch: true });
+    const copia = await (await caches.open(APP)).match(u.origin + u.pathname); // solo aquí: buscar entre los mosaicos tarda
     if (!copia) return red;
     const guardada = () => { sinRed = Date.now() + 30000; return copia; };
     let llego = false;
