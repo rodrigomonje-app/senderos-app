@@ -1,5 +1,6 @@
 <!doctype html><meta charset="utf-8"><title>Pruebas</title><pre id="o"></pre>
 <script src="logica.js"></script>
+<script src="rutas-chile.js"></script>
 <script>
 const o = document.getElementById('o'); let malas = 0;
 function ok(nombre, v) { if (!v) malas++; o.textContent += (v ? 'ok    ' : 'FALLA ') + nombre + '\n'; }
@@ -33,6 +34,8 @@ ok('la zona incluye el mosaico del Manquehue', z.includes('https://t/planet/v1/1
 ok('una zona chica son pocos mosaicos', z.length > 27 && z.length < 60);
 ok('la clave no depende de la fecha', claveMapa('https://t/planet/20261227_080001_pt/14/1/2.pbf') === 'https://t/planet/14/1/2.pbf');
 ok('borrar reconoce lo descargado', claveMapa(z[20]) === mosaicosDeZona([-33.37, -70.60, -33.34, -70.57], 'https://t/planet/{z}/{x}/{y}.pbf')[20]);
+ok('rutas incluidas: dentro de la zona, con altura y sin saltos', CATALOGO.length >= 20 && CATALOGO.every(r => r.nombre && r.zona && perfil(r.pts).length && r.pts.every((p, i) => p[0] > -34.1 && p[0] < -33.1 && p[1] > -70.7 && p[1] < -69.8 && p[2] > 500 && p[2] < 4500 && (!i || metros(r.pts[i - 1], p) < 400))));
+ok('todas caben en una descarga de mapa', CATALOGO.every(r => { const la = r.pts.map(p => p[0]), lo = r.pts.map(p => p[1]); return mosaicosDeZona([Math.min(...la) - .03, Math.min(...lo) - .03, Math.max(...la) + .03, Math.max(...lo) + .03], '').length < 1000; }));
 document.title = malas ? malas + ' FALLAS' : 'TODO OK';
 o.textContent += '\n' + document.title;
 </script>

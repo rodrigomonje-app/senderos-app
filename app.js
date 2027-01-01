@@ -278,29 +278,41 @@ function vistaRutas() {
     return [
       boton('‹ Mis rutas', () => abrir(null)),
       el('h2', { textContent: r.nombre, style: 'margin-top:12px' }),
+      r.zona ? el('p', { textContent: `Solo ida: suma el regreso. ${r.nota}` }) : null,
       resumenDatos(r.pts), dibujarPerfil(r.pts),
       fila(boton('Seguir', () => seguir(r.nombre, r.pts), 'principal'),
         boton('Seguir al revés', () => seguir(r.nombre, [...r.pts].reverse())),
         boton('Exportar GPX', () => exportar(r)),
-        boton('Borrar', () => {
+        r.zona ? null : boton('Borrar', () => {
           if (!confirm(`¿Borrar «${r.nombre}»? No se puede deshacer.`)) return;
           const quedan = rutas.filter(x => x !== r);
           if (guardar('senderos.rutas', quedan)) { rutas = quedan; abrir(null); }
         }, 'peligro')),
+      ...(bajando ? avanceZona() : [fila(boton('Descargar su mapa para usar sin señal', () => {
+        const b = L.latLngBounds(r.pts.map(p => [p[0], p[1]])).pad(.2);
+        bajarZona([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], r.nombre);
+      }))]),
     ];
   }
   return [
     buscador(),
-    ...rutas.map(r => {
-      const s = resumen(r.pts);
-      const b = boton(r.nombre, () => abrir(r), 'ruta');
-      b.append(el('span', { className: 'suave', textContent: `${km(s.dist)}${s.conAltura ? ` · sube ${num(s.sube)} m` : ''} · ${new Date(r.fecha).toLocaleDateString('es-CL')}` }));
-      return b;
-    }),
+    ...rutas.map(filaRuta),
     rutas.length ? null : el('p', { textContent: 'Aún no tienes rutas. Planifica una sobre el mapa, graba una caminata o importa un archivo GPX.' }),
     fila(boton('Importar GPX', () => $('archivo').click()), rutas.length ? null : boton('Planificar una ruta', () => ir('planificar'), 'principal')),
+    el('h2', { textContent: 'Rutas para conocer', style: 'margin-top:20px' }),
+    ...[...new Set(CATALOGO.map(r => r.zona))].map(zona => {
+      const de = CATALOGO.filter(r => r.zona === zona);
+      return el('details', { open: zona === zonaAbierta, ontoggle: e => { if (e.target.open) zonaAbierta = zona; else if (zonaAbierta === zona) zonaAbierta = null; }, name: 'catalogo' },
+        el('summary', { textContent: `${zona} (${de.length})` }), ...de.map(filaRuta));
+    }),
     ...seccionZonas(),
   ];
+}
+let zonaAbierta = null;
+function filaRuta(r) {
+  const s = resumen(r.pts), b = boton(r.nombre, () => abrir(r), 'ruta');
+  b.append(el('span', { className: 'suave', textContent: [km(s.dist), s.conAltura && `sube ${num(s.sube)} m`, r.fecha && new Date(r.fecha).toLocaleDateString('es-CL')].filter(Boolean).join(' · ') }));
+  return b;
 }
 // ---------- Zonas sin señal ----------
 // Condiciones de OpenFreeMap: 3.000 mosaicos y 50 MB por descarga, 4 a la vez, y solo cuando el usuario la pide.
@@ -311,11 +323,10 @@ async function limpiarZonas(quedan) {
   const c = await caches.open('senderos-zonas');
   await Promise.all((await c.keys()).filter(k => !sirven.has(k.url)).map(k => c.delete(k)));
 }
-async function bajarZona() {
+async function bajarZona(caja, sugerido) {
   if (bajando) return;
-  const b = mapa.getBounds(), caja = [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
   if (mosaicosDeZona(caja, '{z}{x}{y}').length > MAX_MOSAICOS) return avisar('La zona es muy grande. Acerca el mapa al lugar donde vas a caminar.');
-  const nombre = prompt('Nombre de la zona', 'Mi zona');
+  const nombre = prompt('Nombre de la zona', sugerido);
   if (nombre == null) return;
   const estado = bajando = { hechos: 0, total: 1, bytes: 0, corte: new AbortController() };
   pintar();
@@ -360,6 +371,11 @@ async function bajarZona() {
   bajando = null;
   pintar();
 }
+const avanceZona = () => [
+  el('p', { textContent: 'Descargando la zona…' }),
+  el('progress', { id: 'avance', max: bajando.total, value: bajando.hechos, ariaLabel: 'Avance de la descarga' }),
+  fila(boton('Cancelar', () => bajando.corte.abort())),
+];
 function seccionZonas() {
   return [
     el('h2', { textContent: 'Zonas sin señal', style: 'margin-top:20px' }),
@@ -377,13 +393,13 @@ function seccionZonas() {
       borrar.disabled = !!bajando;
       return el('div', { className: 'zona' }, ver, borrar);
     }),
-    ...(bajando ? [
-      el('p', { textContent: 'Descargando la zona…' }),
-      el('progress', { id: 'avance', max: bajando.total, value: bajando.hechos, ariaLabel: 'Avance de la descarga' }),
-      fila(boton('Cancelar', () => bajando.corte.abort())),
-    ] : [
+    ...(bajando ? avanceZona() : [
+
       el('p', { className: 'suave', textContent: 'Mueve el mapa al lugar de tu caminata y descárgalo antes de salir.' }),
-      fila(boton('Descargar lo que veo', bajarZona)),
+      fila(boton('Descargar lo que veo', () => {
+        const b = mapa.getBounds();
+        bajarZona([b.getSouth(), b.getWest(), b.getNorth(), b.getEast()], 'Mi zona');
+      })),
     ]),
   ];
 }
