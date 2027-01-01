@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><title>Pruebas</title><pre id="o"></pre>
+<script src="logica.js"></script>
+<script>
+const o = document.getElementById('o'); let malas = 0;
+function ok(nombre, v) { if (!v) malas++; o.textContent += (v ? 'ok    ' : 'FALLA ') + nombre + '\n'; }
+const cerca = (a, b, t) => Math.abs(a - b) <= t;
+// Ruta recta al norte: 0,001° de latitud son unos 111 m.
+const recta = [0, 1, 2, 3, 4].map(i => [-33 + i / 1000, -70, 1000 + i * 20, 1e12 + i * 100000]);
+
+ok('un grado de latitud son 111 km', cerca(metros([-33, -70], [-34, -70]), 111195, 50));
+const r = resumen(recta);
+ok('distancia', cerca(r.dist, 445, 1));
+ok('sube 80 y no baja', r.sube === 80 && r.baja === 0);
+ok('ruido de 3 m no suma desnivel', resumen([0, 3, 0, 3, 0].map((e, i) => [-33 + i / 1000, -70, e, null])).sube === 0);
+ok('tiempo en marcha', cerca(r.enMarcha, 400, 1));
+ok('una detención larga no cuenta', cerca(resumen([...recta, [-32.995999, -70, 1080, 1e12 + 4e6]]).enMarcha, 400, 1));
+ok('8 km con 600 m de subida son 3 h', horasEstimadas(8000, 600, 0) === 3);
+ok('ruta sin altura', !resumen([[0, 0, null, null], [0, 1, null, null]]).conAltura && perfil([[0, 0, null, null], [0, 1, null, null]]).length === 0);
+ok('resumen vacío', resumen([]).dist === 0);
+ok('pendiente de 18 %', cerca(perfil(recta)[1].pendiente, 18, 0.2));
+const d = acumuladas(recta);
+const u = ubicarEnRuta(recta, d, [-32.998, -69.999]);
+ok('a mitad de camino, 93 m fuera', cerca(u.va, 222, 1) && cerca(u.fuera, 93, 1));
+const ida = [...recta, ...recta.slice(0, -1).reverse()], di = acumuladas(ida);
+ok('ida y vuelta: de ida', cerca(ubicarEnRuta(ida, di, [-32.999, -70], 90).va, 111, 1));
+ok('ida y vuelta: de vuelta', cerca(ubicarEnRuta(ida, di, [-32.999, -70], 700).va, 778, 1));
+const g = leerGpx(escribirGpx({ nombre: 'A & <b>', pts: recta }))[0];
+ok('GPX de ida y vuelta', g.nombre === 'A & <b>' && JSON.stringify(g.pts) === JSON.stringify(recta));
+const falla = t => { try { leerGpx(t); return false; } catch { return true; } };
+ok('GPX roto o vacío avisa', falla('hola') && falla('<gpx></gpx>'));
+document.title = malas ? malas + ' FALLAS' : 'TODO OK';
+o.textContent += '\n' + document.title;
+</script>

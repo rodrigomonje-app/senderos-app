@@ -1,0 +1,65 @@
+:root {
+  color-scheme: light dark;
+  --fondo: #f6f8f4; --caja: #e7ece4; --texto: #16211a; --suave: #55635a; --acento: #1f7a45; --sobre: #fff; --rojo: #c42f2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fondo: #12211a; --caja: #1e3027; --texto: #eef4ef; --suave: #a5b6ab; --acento: #5fd48b; --sobre: #0b1710; --rojo: #ff7b72; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 16px/1.4 system-ui, sans-serif; color: var(--texto); background: var(--fondo); overflow: hidden; }
+[hidden] { display: none !important; }
+
+#mapa { position: fixed; inset: 0 0 48dvh; z-index: 0; background: var(--caja); }
+.leaflet-container { font: inherit; }
+.leaflet-control-attribution { font-size: 10px; }
+@media (max-width: 799px) { .leaflet-bottom { bottom: 18px; } } /* el panel monta 18px sobre el mapa */
+.chico #mapa { bottom: 124px; }
+
+button, .boton { font: inherit; font-weight: 600; color: var(--texto); background: var(--caja); border: 0; border-radius: 12px; min-height: 44px; padding: 8px 14px; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: default; }
+.principal { background: var(--acento); color: var(--sobre); }
+.peligro { color: var(--rojo); }
+
+.capas { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 2; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.capas button { background: var(--fondo); box-shadow: 0 2px 8px #0004; font-size: 14px; }
+.capas [aria-pressed=true] { background: var(--acento); color: var(--sobre); }
+
+#panel { position: fixed; inset: auto 0 0; height: calc(48dvh + 18px); z-index: 2; background: var(--fondo); border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px #0003; padding: 0 16px env(safe-area-inset-bottom); display: flex; flex-direction: column; }
+.chico #panel { height: 142px; }
+#asa { background: none; min-height: 28px; padding: 0; }
+#asa::before { content: ''; display: block; width: 44px; height: 5px; margin: auto; border-radius: 3px; background: var(--suave); }
+nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--caja); border-radius: 14px; padding: 4px; }
+nav button { background: none; padding: 6px 2px; font-size: 14px; min-height: 40px; }
+nav [aria-current] { background: var(--fondo); }
+#vista { flex: 1; overflow-y: auto; padding: 14px 0 24px; }
+
+h2 { font-size: 20px; line-height: 1.2; margin: 0 0 10px; overflow-wrap: anywhere; }
+p { margin: 0 0 12px; }
+.suave { color: var(--suave); font-size: 14px; }
+.fila { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 12px 8px; margin: 12px 0; }
+.datos b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.datos span { color: var(--suave); font-size: 13px; }
+.ruta { display: block; width: 100%; text-align: left; margin-bottom: 8px; padding: 12px 14px; }
+.ruta span { display: block; font-weight: 400; }
+input { font: inherit; width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--suave); border-radius: 12px; background: var(--fondo); color: var(--texto); }
+form { display: flex; gap: 8px; margin-bottom: 12px; }
+
+.perfil { display: block; width: 100%; height: 110px; touch-action: pan-y; cursor: crosshair; }
+#seguir { background: var(--acento); color: var(--sobre); border-radius: 14px; padding: 10px 14px; margin-top: 10px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+#seguir.fuera { background: #b3261e; color: #fff; }
+#seguir button { background: #0003; color: inherit; }
+progress { width: 100%; height: 6px; display: block; accent-color: currentColor; }
+
+.brujula { display: flex; align-items: center; gap: 16px; }
+.brujula svg { width: 96px; height: 96px; flex: none; }
+#aviso { position: fixed; z-index: 3; left: 50%; top: max(16px, env(safe-area-inset-top)); transform: translateX(-50%); max-width: min(420px, 62vw); background: var(--texto); color: var(--fondo); border-radius: 12px; padding: 10px 16px; }
+#aviso:empty { display: none; }
+
+@media (min-width: 800px) {
+  #mapa, .chico #mapa { inset: 0 0 0 400px; }
+  #panel, .chico #panel { inset: 0 auto 0 0; width: 400px; height: auto; border-radius: 0; padding-top: 16px; }
+  #asa { display: none; }
+}

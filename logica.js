@@ -1,0 +1,105 @@
+// Cálculos sin pantalla. Un punto es [lat, lon, altura|null, tiempo_ms|null].
+const RAD = Math.PI / 180;
+
+function metros(a, b) {
+  const h = Math.sin((b[0] - a[0]) * RAD / 2) ** 2 +
+    Math.cos(a[0] * RAD) * Math.cos(b[0] * RAD) * Math.sin((b[1] - a[1]) * RAD / 2) ** 2;
+  return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function acumuladas(pts) {
+  let d = 0;
+  return pts.map((p, i) => (d += i ? metros(pts[i - 1], p) : 0));
+}
+
+function resumen(pts) {
+  const dist = acumuladas(pts).at(-1) || 0;
+  // El GPS tiembla en altura: solo cuenta un cambio cuando supera 5 m.
+  const alturas = pts.map(p => p[2]).filter(e => e != null);
+  let sube = 0, baja = 0, ref = alturas[0];
+  for (const e of alturas) {
+    if (Math.abs(e - ref) < 5) continue;
+    if (e > ref) sube += e - ref; else baja += ref - e;
+    ref = e;
+  }
+  let enMarcha = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const s = (pts[i][3] - pts[i - 1][3]) / 1000;
+    // Por debajo de 0,3 m/s es una detención o una pausa.
+    if (pts[i][3] && pts[i - 1][3] && s > 0 && metros(pts[i - 1], pts[i]) / s >= 0.3) enMarcha += s;
+  }
+  return { dist, sube, baja, enMarcha, conAltura: alturas.length > 1,
+    min: alturas.length ? alturas.reduce((a, b) => Math.min(a, b)) : null,
+    max: alturas.length ? alturas.reduce((a, b) => Math.max(a, b)) : null,
+    estimado: horasEstimadas(dist, sube, baja) * 3600 };
+}
+
+// Norma DIN 33466, la de los letreros de montaña: 4 km/h, 300 m/h subiendo, 500 m/h bajando.
+function horasEstimadas(dist, sube, baja) {
+  const h = dist / 4000, v = sube / 300 + baja / 500;
+  return Math.max(h, v) + Math.min(h, v) / 2;
+}
+
+// Divide la ruta en tramos iguales con su pendiente, para el perfil y el color de la línea.
+function perfil(pts, tramos = 60) {
+  const con = pts.filter(p => p[2] != null);
+  if (con.length < 2) return [];
+  const d = acumuladas(con), total = d.at(-1);
+  if (!total) return [];
+  // Nunca tramos de menos de 50 m: la pendiente sería puro ruido del GPS.
+  const n = Math.max(1, Math.min(tramos, Math.floor(total / 50)));
+  let j = 0;
+  const marcas = Array.from({ length: n + 1 }, (_, i) => {
+    const x = total * i / n;
+    while (j < con.length - 2 && d[j + 1] < x) j++;
+    const f = d[j + 1] > d[j] ? (x - d[j]) / (d[j + 1] - d[j]) : 0;
+    const mezcla = k => con[j][k] + (con[j + 1][k] - con[j][k]) * f;
+    return { x, lat: mezcla(0), lon: mezcla(1), ele: mezcla(2), pendiente: 0 };
+  });
+  for (let i = 1; i <= n; i++) marcas[i].pendiente = (marcas[i].ele - marcas[i - 1].ele) / (total / n) * 100;
+  return marcas;
+}
+
+function colorPendiente(p) {
+  const a = Math.abs(p);
+  return a < 8 ? '#2fb45a' : a < 16 ? '#e0b21c' : a < 25 ? '#ee7d22' : '#dc3b3b';
+}
+
+// Dónde voy en la ruta. `previo` (metros) desempata en rutas que van y vuelven por el mismo sendero.
+function ubicarEnRuta(pts, d, pos, previo = 0) {
+  const kx = 111320 * Math.cos(pos[0] * RAD), ky = 110574, tramos = [];
+  for (let i = 1; i < pts.length; i++) {
+    const ax = (pts[i - 1][1] - pos[1]) * kx, ay = (pts[i - 1][0] - pos[0]) * ky;
+    const dx = (pts[i][1] - pts[i - 1][1]) * kx, dy = (pts[i][0] - pts[i - 1][0]) * ky;
+    const l2 = dx * dx + dy * dy;
+    const f = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+    tramos.push({ fuera: Math.hypot(ax + f * dx, ay + f * dy), va: d[i - 1] + f * (d[i] - d[i - 1]) });
+  }
+  const mejor = tramos.reduce((m, t) => Math.min(m, t.fuera), Infinity);
+  return tramos.filter(t => t.fuera <= mejor + 15)
+    .reduce((a, b) => Math.abs(b.va - previo) < Math.abs(a.va - previo) ? b : a);
+}
+
+function leerGpx(texto) {
+  const xml = new DOMParser().parseFromString(texto, 'application/xml');
+  if (xml.getElementsByTagName('parsererror').length) throw new Error('El archivo no es un GPX válido.');
+  const hijos = (n, t) => [...n.getElementsByTagNameNS('*', t)];
+  const leer = (n, tag) => hijos(n, tag).map(p => {
+    const ele = parseFloat(hijos(p, 'ele')[0]?.textContent), t = Date.parse(hijos(p, 'time')[0]?.textContent);
+    return [parseFloat(p.getAttribute('lat')), parseFloat(p.getAttribute('lon')),
+      Number.isFinite(ele) ? ele : null, Number.isFinite(t) ? t : null];
+  }).filter(p => Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180);
+  const rutas = [...hijos(xml, 'trk').map(n => [n, 'trkpt']), ...hijos(xml, 'rte').map(n => [n, 'rtept'])]
+    .map(([n, tag]) => ({ nombre: hijos(n, 'name')[0]?.textContent.trim() || 'Ruta importada', pts: leer(n, tag) }))
+    .filter(r => r.pts.length > 1);
+  if (!rutas.length) throw new Error('El GPX no trae ninguna ruta.');
+  return rutas;
+}
+
+function escribirGpx(ruta) {
+  const esc = s => s.replace(/[<>&"']/g, c => `&#${c.charCodeAt(0)};`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Senderos" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(ruta.nombre)}</name><trkseg>
+${ruta.pts.map(p => `<trkpt lat="${p[0]}" lon="${p[1]}">${p[2] != null ? `<ele>${p[2]}</ele>` : ''}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>`).join('\n')}
+</trkseg></trk></gpx>`;
+}
