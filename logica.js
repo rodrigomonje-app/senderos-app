@@ -80,6 +80,23 @@ function ubicarEnRuta(pts, d, pos, previo = 0) {
     .reduce((a, b) => Math.abs(b.va - previo) < Math.abs(a.va - previo) ? b : a);
 }
 
+// ---------- Guía ----------
+const rumbo = (a, b) => (Math.atan2((b[1] - a[1]) * Math.cos(a[0] * RAD), b[0] - a[0]) / RAD + 360) % 360;
+const cardinal = g => ['norte', 'noreste', 'este', 'sureste', 'sur', 'suroeste', 'oeste', 'noroeste'][Math.round(g / 45) % 8];
+const regreso = s => horasEstimadas(s.dist, s.baja, s.sube) * 3600;
+
+// Kilómetros más un punto por cada 100 m de subida, contando la vuelta si la ruta es solo de ida.
+function dificultad(s, idaYVuelta) {
+  const e = idaYVuelta ? (2 * s.dist) / 1000 + (s.sube + s.baja) / 100 : s.dist / 1000 + s.sube / 100;
+  return e <= 10 ? { nombre: 'Fácil', color: '#1b7f3b' } : e <= 20 ? { nombre: 'Moderada', color: '#a85a00' } : { nombre: 'Exigente', color: '#b3261e' };
+}
+
+// Lugares a menos de `cerca` metros de la ruta, en el orden en que aparecen al caminar.
+function lugaresEnRuta(pts, lugares, cerca = 200) {
+  const d = acumuladas(pts);
+  return lugares.map(l => ({ ...l, ...ubicarEnRuta(pts, d, [l.lat, l.lon]) }))
+    .filter(l => l.fuera <= cerca).sort((a, b) => a.va - b.va);
+}
 function leerGpx(texto) {
   const xml = new DOMParser().parseFromString(texto, 'application/xml');
   if (xml.getElementsByTagName('parsererror').length) throw new Error('El archivo no es un GPX válido.');

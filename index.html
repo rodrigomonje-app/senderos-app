@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.opentopomap.org https://tile.waymarkedtrails.org; worker-src 'self'; connect-src 'self' https://tiles.openfreemap.org https://s3.amazonaws.com/elevation-tiles-prod/ https://brouter.de https://api.open-meteo.com https://photon.komoot.io https://tile.openstreetmap.org https://*.tile.opentopomap.org https://tile.waymarkedtrails.org">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#12211a">
-<meta name="description" content="Mapa de senderos, grabación y planificación de rutas de trekking en Chile.">
+<meta name="description" content="Guía de senderos del Cajón del Maipo y Santiago, con mapa sin señal, grabación y planificación de rutas.">
 <title>Senderos</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
@@ -16,21 +16,22 @@
 <body>
 <div id="mapa"></div>
 
-<div class="capas">
-  <button id="capa" type="button">Topográfico</button>
-  <button id="senderos" type="button" aria-pressed="true">Senderos</button>
-  <button id="ubicar" type="button">Mi ubicación</button>
+<section id="guia" aria-label="Guía de la ruta" hidden></section>
+<button id="clima" class="vidrio" type="button" hidden></button>
+<div class="mandos izq">
+  <button id="trazar" class="vidrio redondo" type="button" aria-label="Dibujar una ruta"></button>
+  <button id="grabar" class="vidrio redondo" type="button" aria-label="Grabar una caminata"></button>
+</div>
+<div class="mandos der">
+  <button id="capas" class="vidrio redondo" type="button" aria-label="Elegir el mapa"></button>
+  <button id="ubicar" class="vidrio redondo" type="button" aria-label="Mi ubicación" aria-pressed="false"></button>
 </div>
 
-<main id="panel">
-  <button id="asa" type="button" aria-label="Achicar o agrandar el panel" aria-expanded="true"></button>
-  <nav>
-    <button type="button" data-vista="rutas">Rutas</button>
-    <button type="button" data-vista="grabar">Grabar</button>
-    <button type="button" data-vista="planificar">Planificar</button>
-    <button type="button" data-vista="terreno">Terreno</button>
-  </nav>
-  <div id="seguir" hidden></div>
+<main id="panel" class="vidrio">
+  <div id="tirador">
+    <button id="asa" type="button" aria-label="Cambiar el tamaño del panel"></button>
+    <div id="cab"></div>
+  </div>
   <div id="vista"></div>
 </main>
 
@@ -42,6 +43,7 @@
 <script src="logica.js"></script>
 <script src="mapa-zona.js"></script>
 <script src="rutas-chile.js"></script>
+<script src="lugares-cajon.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

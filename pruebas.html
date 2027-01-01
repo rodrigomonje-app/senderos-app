@@ -1,6 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Pruebas</title><pre id="o"></pre>
 <script src="logica.js"></script>
 <script src="rutas-chile.js"></script>
+<script src="lugares-cajon.js"></script>
 <script>
 const o = document.getElementById('o'); let malas = 0;
 function ok(nombre, v) { if (!v) malas++; o.textContent += (v ? 'ok    ' : 'FALLA ') + nombre + '\n'; }
@@ -36,6 +37,11 @@ ok('la clave no depende de la fecha', claveMapa('https://t/planet/20261227_08000
 ok('borrar reconoce lo descargado', claveMapa(z[20]) === mosaicosDeZona([-33.37, -70.60, -33.34, -70.57], 'https://t/planet/{z}/{x}/{y}.pbf')[20]);
 ok('rutas incluidas: dentro de la zona, con altura y sin saltos', CATALOGO.length >= 20 && CATALOGO.every(r => r.nombre && r.zona && perfil(r.pts).length && r.pts.every((p, i) => p[0] > -34.1 && p[0] < -33.1 && p[1] > -70.7 && p[1] < -69.8 && p[2] > 500 && p[2] < 4500 && (!i || metros(r.pts[i - 1], p) < 400))));
 ok('todas caben en una descarga de mapa', CATALOGO.every(r => { const la = r.pts.map(p => p[0]), lo = r.pts.map(p => p[1]); return mosaicosDeZona([Math.min(...la) - .03, Math.min(...lo) - .03, Math.max(...la) + .03, Math.max(...lo) + .03], '').length < 1000; }));
+ok('rumbo y punto cardinal', Math.round(rumbo([-33, -70], [-33, -69.9])) === 90 && cardinal(rumbo([-33, -70], [-33.1, -70])) === 'sur' && cardinal(350) === 'norte');
+ok('dificultad cuenta la vuelta', dificultad({ dist: 6000, sube: 100, baja: 0 }, false).nombre === 'Fácil' && dificultad({ dist: 6000, sube: 100, baja: 0 }, true).nombre === 'Moderada');
+ok('lugares en orden de caminata', (() => { const l = lugaresEnRuta([[-33, -70], [-33, -69.9]], [{ nombre: 'b', lat: -33.001, lon: -69.92 }, { nombre: 'a', lat: -33, lon: -69.98 }, { nombre: 'lejos', lat: -33.1, lon: -69.95 }]); return l.map(x => x.nombre).join() === 'a,b'; })());
+ok('el Cajón tiene servicios y lugares en sus rutas', ['bencina', 'carabineros', 'salud'].every(t => LUGARES.some(l => l.tipo === t)) && CATALOGO.some(r => lugaresEnRuta(r.pts, LUGARES).length > 2));
+ok('el mapa de todo el Cajón cabe en una descarga', (() => { const p = CATALOGO.filter(r => r.zona === 'Cajón del Maipo').flatMap(r => r.pts), la = p.map(x => x[0]), lo = p.map(x => x[1]); return mosaicosDeZona([Math.min(...la) - .02, Math.min(...lo) - .02, Math.max(...la) + .02, Math.max(...lo) + .02], '').length <= 1000; })());
 document.title = malas ? malas + ' FALLAS' : 'TODO OK';
 o.textContent += '\n' + document.title;
 </script>

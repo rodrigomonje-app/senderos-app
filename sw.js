@@ -1,6 +1,6 @@
 importScripts('logica.js');
 const APP = 'senderos-app', MAPA = 'senderos-mapa', ZONAS = 'senderos-zonas', TOPE = 3000;
-const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'logica.js', 'app.js', 'leaflet.js', 'leaflet.css', 'suncalc.js', 'mapa-zona.js', 'rutas-chile.js',
+const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'logica.js', 'app.js', 'leaflet.js', 'leaflet.css', 'suncalc.js', 'mapa-zona.js', 'rutas-chile.js', 'lugares-cajon.js',
   'maplibre.js', 'maplibre-worker.js', 'maplibre-leaflet.js', 'letras-0-255.pbf', 'letras-256-511.pbf', 'letras-8192-8447.pbf', 'letras-9472-9727.pbf', 'icono.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));

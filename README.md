@@ -12,6 +12,7 @@ Se abre en el navegador, sin instalar nada. Tus rutas quedan guardadas solo en t
 
 - Mapa: © colaboradores de OpenStreetMap, OpenTopoMap (CC-BY-SA), Waymarked Trails
 - Zonas sin señal: OpenFreeMap, © OpenMapTiles, © OpenStreetMap. Relieve: Terrain Tiles (USGS, NOAA)
+- Diseño de la interfaz inspirado en [OpenHikes](https://github.com/ZsomborRajki/OpenHikes) (MIT). No incluye su código.
 - Rutas incluidas (`rutas-chile.js`): © colaboradores de OpenStreetMap, [ODbL](https://opendatacommons.org/licenses/odbl/)
 - Rutas: BRouter. Búsqueda: Photon. Clima: Open-Meteo (uso no comercial)
 - Código incluido: [Leaflet](https://leafletjs.com) 1.9.4 y [SunCalc](https://github.com/mourner/suncalc) 1.9.0 (BSD-2), [MapLibre GL](https://maplibre.org) 5.24.2 (BSD-3), su puente para Leaflet (ISC) y letras Noto Sans (OFL)
